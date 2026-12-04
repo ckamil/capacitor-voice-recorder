@@ -767,12 +767,16 @@ public class VoiceRecorder: CAPPlugin {
         var ctx: [String: Any] = [:]
 
         let readMainThreadValues: () -> (String, Double, Bool) = {
+            // Capacitor 9's guide: under the scene lifecycle the scene's activationState, not
+            // UIApplication.applicationState. No scene in the foreground (none connected either) is "background".
+            let states = UIApplication.shared.connectedScenes.map { $0.activationState }
             let stateStr: String
-            switch UIApplication.shared.applicationState {
-            case .active:     stateStr = "active"
-            case .inactive:   stateStr = "inactive"
-            case .background: stateStr = "background"
-            @unknown default: stateStr = "unknown"
+            if states.contains(.foregroundActive) {
+                stateStr = "active"
+            } else if states.contains(.foregroundInactive) {
+                stateStr = "inactive"
+            } else {
+                stateStr = "background"
             }
             return (
                 stateStr,
