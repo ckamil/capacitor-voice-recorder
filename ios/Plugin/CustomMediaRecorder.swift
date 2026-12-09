@@ -211,24 +211,27 @@ class CustomMediaRecorder: NSObject, RecorderInterface, AVAudioRecorderDelegate 
             }
 
             if !activationSuccess {
+                // The details first: cleanupAfterFailedStart() lets go of the session (recordingSession = nil), and an
+                // implicitly unwrapped property read after it ends the app instead of the start.
+                let activationDetails: [String: Any] = [
+                    "totalAttempts": maxActivationAttempts,
+                    "activationErrors": activationErrors,
+                    "isIPad": isIPad,
+                    "needsCleanup": needsCleanup,
+                    "categoryBeforeStart": originalRecordingSessionCategory?.rawValue ?? "nil",
+                    "finalCategory": recordingSession.category.rawValue,
+                    "isOtherAudioPlaying": recordingSession.isOtherAudioPlaying,
+                    "availableInputs": recordingSession.availableInputs?.map { $0.portType.rawValue } ?? [],
+                    "currentInputs": recordingSession.currentRoute.inputs.map { $0.portType.rawValue },
+                    "currentOutputs": recordingSession.currentRoute.outputs.map { $0.portType.rawValue },
+                    "deviceModel": deviceInfo["model"] ?? "unknown",
+                    "iosVersion": deviceInfo["systemVersion"] ?? "unknown",
+                    "deviceIdiom": deviceInfo["idiom"] ?? "unknown"
+                ]
                 cleanupAfterFailedStart()
                 return RecordingResult.failure(
                     stage: "session_activation",
-                    details: [
-                        "totalAttempts": maxActivationAttempts,
-                        "activationErrors": activationErrors,
-                        "isIPad": isIPad,
-                        "needsCleanup": needsCleanup,
-                        "categoryBeforeStart": originalRecordingSessionCategory?.rawValue ?? "nil",
-                        "finalCategory": recordingSession.category.rawValue,
-                        "isOtherAudioPlaying": recordingSession.isOtherAudioPlaying,
-                        "availableInputs": recordingSession.availableInputs?.map { $0.portType.rawValue } ?? [],
-                        "currentInputs": recordingSession.currentRoute.inputs.map { $0.portType.rawValue },
-                        "currentOutputs": recordingSession.currentRoute.outputs.map { $0.portType.rawValue },
-                        "deviceModel": deviceInfo["model"] ?? "unknown",
-                        "iosVersion": deviceInfo["systemVersion"] ?? "unknown",
-                        "deviceIdiom": deviceInfo["idiom"] ?? "unknown"
-                    ],
+                    details: activationDetails,
                     errorDescription: "Session activation failed after \(maxActivationAttempts) attempts"
                 )
             }
@@ -266,12 +269,13 @@ class CustomMediaRecorder: NSObject, RecorderInterface, AVAudioRecorderDelegate 
             audioRecorder.delegate = self
 
             if !audioRecorder.prepareToRecord() {
-                cleanupAfterFailedStart()
+                // read before cleanupAfterFailedStart(), which sets audioRecorder to nil
                 let recorderDetails: [String: Any] = [
                     "isRecording": audioRecorder.isRecording,
                     "format": audioRecorder.format.description,
                     "url": audioRecorder.url.path
                 ]
+                cleanupAfterFailedStart()
                 return RecordingResult.failure(
                     stage: "recorder_prepare",
                     details: recorderDetails,
@@ -359,7 +363,7 @@ class CustomMediaRecorder: NSObject, RecorderInterface, AVAudioRecorderDelegate 
             }
 
             if !recordResult {
-                cleanupAfterFailedStart()
+                // read before cleanupAfterFailedStart(), which sets recordingSession and audioRecorder to nil
                 let finalRecorderDetails: [String: Any] = [
                     "isRecording": audioRecorder?.isRecording ?? false,
                     "currentTime": audioRecorder?.currentTime ?? -1,
@@ -381,6 +385,7 @@ class CustomMediaRecorder: NSObject, RecorderInterface, AVAudioRecorderDelegate 
                     "iosVersion": deviceInfo["systemVersion"] ?? "unknown",
                     "deviceIdiom": deviceInfo["idiom"] ?? "unknown"
                 ]
+                cleanupAfterFailedStart()
                 return RecordingResult.failure(
                     stage: "recorder_start",
                     details: finalRecorderDetails,
