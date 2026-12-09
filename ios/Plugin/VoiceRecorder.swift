@@ -127,6 +127,8 @@ public class VoiceRecorder: CAPPlugin {
         // E2E only, Debug builds: skip the engine and make the AVAudioRecorder fallback fail at the stage named here
         // (session_activation, recorder_prepare, recorder_start) - what no device can be made to do on demand, and
         // what ended the app until the fallback's failure paths read their details before letting go of the session.
+        // A stage starting "engine_" (engine_init_exception, engine_input_format) makes the ENGINE fail there instead,
+        // and the fallback then starts for real.
         let e2eFailStage = call.getString("e2eFailStage")
 #else
         let e2eFailStage: String? = nil
@@ -189,7 +191,10 @@ public class VoiceRecorder: CAPPlugin {
             engineRecorder.onEngineUnrecoverable = { [weak self] reason in
                 self?.handleEngineUnrecoverable(reason)
             }
-            let engineResult = e2eFailStage == nil
+            let engineFailStage = e2eFailStage?.hasPrefix("engine_") == true ? e2eFailStage : nil
+            let fallbackFailStage = engineFailStage == nil ? e2eFailStage : nil
+            engineRecorder.e2eFailStage = engineFailStage
+            let engineResult = fallbackFailStage == nil
                 ? engineRecorder.startRecording(recordOptions: recordOptions)
                 : RecordingResult.failure(stage: "e2e_skipped", errorDescription: "engine skipped for e2eFailStage")
 
@@ -235,7 +240,7 @@ public class VoiceRecorder: CAPPlugin {
 
             // Fallback: AVAudioRecorder (legacy, well-tested path)
             let legacyRecorder = CustomMediaRecorder()
-            legacyRecorder.e2eFailStage = e2eFailStage
+            legacyRecorder.e2eFailStage = fallbackFailStage
             let recordingResult = legacyRecorder.startRecording(recordOptions: recordOptions)
 
             if recordingResult.success {

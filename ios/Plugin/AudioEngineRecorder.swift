@@ -20,6 +20,10 @@ class AudioEngineRecorder: NSObject, RecorderInterface {
     // their own queue so a slow/failing network cannot delay the file writes on writeQueue.
     // Set by VoiceRecorder before startRecording so streaming lifecycle events reach the JS layer.
     var onStreamEvent: (([String: Any]) -> Void)?
+    /// E2E only (VoiceRecorder hands it over in Debug builds alone): "engine_init_exception" or
+    /// "engine_input_format" makes the engine's start fail at that stage, as an engine that cannot
+    /// read its input (a call, a screen broadcast) or reads it as 0 Hz (an iPad's closed cover) does.
+    var e2eFailStage: String?
 
     // Called when the engine cannot be restarted after a configuration change AND the screen is
     // being captured (ReplayKit screen-share seized the audio session). Lets VoiceRecorder finalize
@@ -237,7 +241,8 @@ class AudioEngineRecorder: NSObject, RecorderInterface {
                 probedFormat = engine.inputNode.outputFormat(forBus: 0)
             }, error: &engineInitNSError)
 
-            guard engineInitialised, let engine = createdEngine, let inputFormat = probedFormat else {
+            guard engineInitialised, e2eFailStage != "engine_init_exception",
+                  let engine = createdEngine, let inputFormat = probedFormat else {
                 // Deliberately do NOT adopt a half-built engine: cleanupAfterFailedStart would
                 // touch `inputNode` again, i.e. re-enter the very call that just threw. Dropping
                 // the local reference is enough — ARC tears down an engine that was never
@@ -265,7 +270,8 @@ class AudioEngineRecorder: NSObject, RecorderInterface {
             }
             audioEngine = engine
 
-            guard inputFormat.sampleRate > 0 && inputFormat.channelCount > 0 else {
+            guard inputFormat.sampleRate > 0 && inputFormat.channelCount > 0,
+                  e2eFailStage != "engine_input_format" else {
                 // An input of 0 Hz is what the engine reads while the microphone is blocked (an
                 // iPad's closed cover). The details are taken before the cleanup nils the session.
                 let details: [String: Any] = [
