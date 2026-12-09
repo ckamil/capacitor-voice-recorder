@@ -242,20 +242,23 @@ class AudioEngineRecorder: NSObject, RecorderInterface {
                 // touch `inputNode` again, i.e. re-enter the very call that just threw. Dropping
                 // the local reference is enough — ARC tears down an engine that was never
                 // started, and cleanup still restores the audio session for the legacy fallback.
+                // The details read the session, so they are taken BEFORE the cleanup, which
+                // sets `recordingSession` (implicitly unwrapped) to nil.
+                let details: [String: Any] = [
+                    "recorderType": "engine",
+                    "nsException": engineInitNSError?.localizedDescription ?? "none",
+                    "exceptionName": (engineInitNSError?.userInfo["exceptionName"] as? String) ?? "none",
+                    "isInputAvailable": recordingSession.isInputAvailable,
+                    "currentInputs": recordingSession.currentRoute.inputs.map { $0.portType.rawValue },
+                    "availableInputs": recordingSession.availableInputs?.map { $0.portType.rawValue } ?? [],
+                    "otherAudioPlaying": recordingSession.isOtherAudioPlaying,
+                    "deviceModel": deviceInfo["model"] ?? "unknown",
+                    "iosVersion": deviceInfo["systemVersion"] ?? "unknown"
+                ]
                 cleanupAfterFailedStart()
                 return RecordingResult.failure(
                     stage: "engine_init_exception",
-                    details: [
-                        "recorderType": "engine",
-                        "nsException": engineInitNSError?.localizedDescription ?? "none",
-                        "exceptionName": (engineInitNSError?.userInfo["exceptionName"] as? String) ?? "none",
-                        "isInputAvailable": recordingSession.isInputAvailable,
-                        "currentInputs": recordingSession.currentRoute.inputs.map { $0.portType.rawValue },
-                        "availableInputs": recordingSession.availableInputs?.map { $0.portType.rawValue } ?? [],
-                        "otherAudioPlaying": recordingSession.isOtherAudioPlaying,
-                        "deviceModel": deviceInfo["model"] ?? "unknown",
-                        "iosVersion": deviceInfo["systemVersion"] ?? "unknown"
-                    ],
+                    details: details,
                     errorDescription: engineInitNSError?.localizedDescription
                         ?? "AVAudioEngine init / input format read failed"
                 )
@@ -263,16 +266,19 @@ class AudioEngineRecorder: NSObject, RecorderInterface {
             audioEngine = engine
 
             guard inputFormat.sampleRate > 0 && inputFormat.channelCount > 0 else {
+                // An input of 0 Hz is what the engine reads while the microphone is blocked (an
+                // iPad's closed cover). The details are taken before the cleanup nils the session.
+                let details: [String: Any] = [
+                    "recorderType": "engine",
+                    "sampleRate": inputFormat.sampleRate,
+                    "channelCount": inputFormat.channelCount,
+                    "currentInputs": recordingSession.currentRoute.inputs.map { $0.portType.rawValue },
+                    "preferredInput": recordingSession.preferredInput?.portName ?? "none"
+                ]
                 cleanupAfterFailedStart()
                 return RecordingResult.failure(
                     stage: "engine_start",
-                    details: [
-                        "recorderType": "engine",
-                        "sampleRate": inputFormat.sampleRate,
-                        "channelCount": inputFormat.channelCount,
-                        "currentInputs": recordingSession.currentRoute.inputs.map { $0.portType.rawValue },
-                        "preferredInput": recordingSession.preferredInput?.portName ?? "none"
-                    ],
+                    details: details,
                     errorDescription: "Invalid input format: sampleRate=\(inputFormat.sampleRate), channels=\(inputFormat.channelCount)"
                 )
             }
