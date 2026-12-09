@@ -31,6 +31,8 @@ struct RecordingResult {
 class CustomMediaRecorder: NSObject, RecorderInterface, AVAudioRecorderDelegate {
 
     var options: RecordOptions!
+    /// E2E only: the stage this start is made to fail at (set by VoiceRecorder in Debug builds alone).
+    var e2eFailStage: String?
     private var recordingSession: AVAudioSession!
     private var audioRecorder: AVAudioRecorder!
     private var audioFilePath: URL!
@@ -210,6 +212,9 @@ class CustomMediaRecorder: NSObject, RecorderInterface, AVAudioRecorderDelegate 
                 }
             }
 
+            if e2eFailStage == "session_activation" {
+                activationSuccess = false
+            }
             if !activationSuccess {
                 // The details first: cleanupAfterFailedStart() lets go of the session (recordingSession = nil), and an
                 // implicitly unwrapped property read after it ends the app instead of the start.
@@ -268,7 +273,7 @@ class CustomMediaRecorder: NSObject, RecorderInterface, AVAudioRecorderDelegate 
             audioRecorder = try AVAudioRecorder(url: audioFilePath, settings: settings)
             audioRecorder.delegate = self
 
-            if !audioRecorder.prepareToRecord() {
+            if e2eFailStage == "recorder_prepare" || !audioRecorder.prepareToRecord() {
                 // read before cleanupAfterFailedStart(), which sets audioRecorder to nil
                 let recorderDetails: [String: Any] = [
                     "isRecording": audioRecorder.isRecording,
@@ -289,6 +294,9 @@ class CustomMediaRecorder: NSObject, RecorderInterface, AVAudioRecorderDelegate 
             let maxRecordAttempts = 3
             var recordResult = false
             for attempt in 1...maxRecordAttempts {
+                if e2eFailStage == "recorder_start" {
+                    break
+                }
                 NSLog("CustomMediaRecorder: [attempt %d] inputAvailable=%@, category=%@, mode=%@, sampleRate=%.0f",
                     attempt, recordingSession.isInputAvailable ? "true" : "false",
                     recordingSession.category.rawValue, recordingSession.mode.rawValue,
